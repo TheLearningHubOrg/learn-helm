@@ -1,0 +1,25 @@
+# Docs-only guides
+node_modules/
+.lycheecache
+examples/out/
+examples/**/tmp/
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
+
+# Env files (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Helm
+*.tgz
+dist/
+# Vendored subchart archives are rebuilt from Chart.lock with `helm dependency build`.
+charts/*/charts/

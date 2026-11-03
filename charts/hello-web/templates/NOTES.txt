@@ -1,0 +1,16 @@
+{{ .Chart.Name }} {{ .Chart.AppVersion }} is running as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+{{- if .Values.httpRoute.enabled }}
+
+Traffic reaches the Service through Gateway "{{ (first .Values.httpRoute.parentRefs).name }}".
+{{- with .Values.httpRoute.hostnames }}
+Open http://{{ first . }}/
+{{- end }}
+{{- else }}
+
+Forward a local port to the Service:
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "hello-web.fullname" . }} 8080:{{ .Values.service.port }}
+Then open http://localhost:8080/
+{{- end }}
+
+Run the chart's smoke test:
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}

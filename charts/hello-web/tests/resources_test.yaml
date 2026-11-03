@@ -1,0 +1,102 @@
+suite: optional resources and the page content
+release:
+  name: demo
+  namespace: web
+tests:
+  - it: escapes HTML in the message
+    template: templates/configmap.yaml
+    set:
+      message: Tom & Jerry <3
+    asserts:
+      - matchRegex:
+          path: data["index.html"]
+          pattern: "<h1>Tom &amp; Jerry &lt;3</h1>"
+
+  - it: points the Service at the named container port
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.ports[0].targetPort
+          value: http
+      - equal:
+          path: spec.ports[0].port
+          value: 80
+
+  - it: creates a ServiceAccount by default
+    template: templates/serviceaccount.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: demo-hello-web
+
+  - it: skips the ServiceAccount when create is false
+    template: templates/serviceaccount.yaml
+    set:
+      serviceAccount.create: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no HPA by default
+    template: templates/hpa.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an HPA when autoscaling is enabled
+    template: templates/hpa.yaml
+    set:
+      autoscaling.enabled: true
+      autoscaling.maxReplicas: 8
+    asserts:
+      - isKind:
+          of: HorizontalPodAutoscaler
+      - equal:
+          path: spec.maxReplicas
+          value: 8
+
+  - it: rejects minReplicas greater than maxReplicas
+    template: templates/hpa.yaml
+    set:
+      autoscaling.enabled: true
+      autoscaling.minReplicas: 6
+      autoscaling.maxReplicas: 3
+    asserts:
+      - failedTemplate:
+          errorPattern: minReplicas must not be greater than autoscaling.maxReplicas
+
+  - it: fails fast when the HTTPRoute has no parent Gateway
+    template: templates/httproute.yaml
+    set:
+      httpRoute.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: httpRoute.parentRefs must name at least one Gateway
+
+  - it: renders an HTTPRoute bound to the given Gateway
+    template: templates/httproute.yaml
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: shared-gateway
+          namespace: gateway-system
+      httpRoute.hostnames:
+        - hello.example.test
+    asserts:
+      - isKind:
+          of: HTTPRoute
+      - equal:
+          path: spec.parentRefs[0].name
+          value: shared-gateway
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: demo-hello-web
+
+  - it: marks the connection test pod as a test hook
+    template: templates/tests/test-connection.yaml
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: test

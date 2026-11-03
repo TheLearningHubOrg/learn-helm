@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly run: external links and pinned downloads rot even when nobody pushes.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HELM_VERSION: v4.3.1
+  HELM_UNITTEST_VERSION: v1.2.1
+  KUBECONFORM_VERSION: v0.8.0
+  APP_PORT: "8080"
+  HEALTH_PATH: /health
+
+jobs:
+  markdown:
+    name: Lint markdown
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: DavidAnson/markdownlint-cli2-action@v20
+        with:
+          globs: |
+            **/*.md
+            !node_modules
+
+  links:
+    name: Check links and anchors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Restore lychee cache
+        uses: actions/cache@v4
+        with:
+          path: .lycheecache
+          key: lychee-${{ github.sha }}
+          restore-keys: lychee-
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --cache --max-cache-age 3d
+            --include-fragments
+            --accept 200,206,429
+            --exclude '^http://localhost'
+            './**/*.md'
+          fail: true
+
+  test:
+    name: Lint, unit-test and validate the chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install helm-unittest
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version "$HELM_UNITTEST_VERSION" --verify=false
+      - name: Install kubeconform
+        run: |
+          curl -fsSLO "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/CHECKSUMS" \
+            | grep ' kubeconform-linux-amd64.tar.gz$' | sha256sum -c -
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
+      - name: ShellCheck every example script
+        run: |
+          shopt -s globstar nullglob
+          shellcheck -x --severity=warning examples/**/*.sh
+      - name: Lint, unit tests, schema validation and examples
+        run: bash examples/run-all.sh
+      - name: Package the chart
+        run: helm package charts/hello-web -d dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chart
+          path: dist/*.tgz
+          retention-days: 7
+
+  docker:
+    name: Chart repository image serves index.yaml on APP_PORT
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (runs the test stage again inside Docker)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: guide-app:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Smoke test the container as a Helm repository
+        run: |
+          docker run -d --name app -p 8080:${APP_PORT} guide-app:ci
+          for _ in $(seq 1 30); do
+            if curl -fsS "http://localhost:8080${HEALTH_PATH}" > /dev/null; then
+              echo "Container answered on port ${APP_PORT}"; break
+            fi
+            sleep 2
+          done
+          curl -fsS "http://localhost:8080${HEALTH_PATH}"
+          helm repo add learn-helm http://localhost:8080
+          helm search repo learn-helm/hello-web --output yaml
+          helm pull learn-helm/hello-web --version 0.1.0 -d /tmp/pulled
+          test -f /tmp/pulled/hello-web-0.1.0.tgz
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs app
+
+  cluster:
+    name: Install on kind, run helm test, upgrade and roll back
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: learn-helm
+      - name: Install and wait for readiness
+        run: |
+          helm install demo charts/hello-web --namespace web --create-namespace \
+            --wait --timeout 3m
+          helm status demo --namespace web
+      - name: Run the chart test hook
+        run: helm test demo --namespace web --logs
+      - name: Upgrade, then roll back to revision 1
+        run: |
+          helm upgrade demo charts/hello-web --namespace web \
+            --set message="Upgraded by CI" --wait --timeout 3m
+          test "$(helm history demo -n web -o json | jq length)" -eq 2
+          helm rollback demo 1 --namespace web --wait --timeout 3m
+          helm get values demo --namespace web --all -o yaml | grep -q 'message: Hello from Helm'
+          helm history demo --namespace web
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get all -n web -o wide
+          kubectl describe pods -n web
+          kubectl get events -n web --sort-by=.lastTimestamp

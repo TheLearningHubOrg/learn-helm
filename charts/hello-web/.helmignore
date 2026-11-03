@@ -1,0 +1,13 @@
+# Files that `helm package` leaves out of the chart archive.
+.git/
+.gitignore
+.DS_Store
+*.swp
+*.bak
+*.tmp
+*.orig
+.idea/
+.vscode/
+# helm-unittest suites are for development only. The leading slash anchors
+# the rule to the chart root; a bare "tests/" would also drop templates/tests/.
+/tests/

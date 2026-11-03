@@ -1,0 +1,64 @@
+# Default values for hello-web. Every key here is documented and validated by
+# values.schema.json. Override with -f my-values.yaml or --set key=value.
+
+# Ignored when autoscaling.enabled is true (the HPA owns the replica count).
+replicaCount: 2
+
+image:
+  repository: nginxinc/nginx-unprivileged
+  # Empty means "use .Chart.AppVersion". Always quote tags in YAML files.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Override the chart-name part of resource names.
+nameOverride: ""
+# Override the whole resource name (release name is no longer prepended).
+fullnameOverride: ""
+
+# Text rendered into the HTML page served by nginx.
+message: "Hello from Helm"
+
+# Extra environment variables for the web container, as a map of NAME: value.
+env: {}
+
+serviceAccount:
+  create: true
+  # Empty means "use the release full name".
+  name: ""
+  # The web server never talks to the Kubernetes API, so no token is mounted.
+  automount: false
+
+podAnnotations: {}
+podLabels: {}
+
+# The port nginx-unprivileged listens on inside the container.
+containerPort: 8080
+
+service:
+  type: ClusterIP
+  port: 80
+
+# Gateway API route. Needs the Gateway API CRDs and an existing Gateway.
+httpRoute:
+  enabled: false
+  parentRefs: []
+  #  - name: shared-gateway
+  #    namespace: gateway-system
+  hostnames: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

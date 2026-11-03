@@ -1,0 +1,116 @@
+suite: deployment
+templates:
+  - templates/deployment.yaml
+  - templates/configmap.yaml
+release:
+  name: demo
+  namespace: web
+tests:
+  - it: renders a Deployment named after the release and chart
+    template: templates/deployment.yaml
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: demo-hello-web
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: does not repeat the chart name when the release already contains it
+    template: templates/deployment.yaml
+    release:
+      name: hello-web
+    asserts:
+      - equal:
+          path: metadata.name
+          value: hello-web
+
+  - it: honours fullnameOverride
+    template: templates/deployment.yaml
+    set:
+      fullnameOverride: storefront
+    asserts:
+      - equal:
+          path: metadata.name
+          value: storefront
+
+  - it: defaults the image tag to the chart appVersion
+    template: templates/deployment.yaml
+    chart:
+      appVersion: "1.29"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: nginxinc/nginx-unprivileged:1.29
+
+  - it: uses an explicit image tag when one is set
+    template: templates/deployment.yaml
+    set:
+      image.tag: 1.29-alpine
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: nginxinc/nginx-unprivileged:1.29-alpine
+
+  - it: leaves replicas to the HPA when autoscaling is on
+    template: templates/deployment.yaml
+    set:
+      autoscaling.enabled: true
+    asserts:
+      - notExists:
+          path: spec.replicas
+
+  - it: renders env vars sorted by name, with every value quoted
+    template: templates/deployment.yaml
+    set:
+      env:
+        ZETA: last
+        ALPHA: 1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: ALPHA
+              value: "1"
+            - name: ZETA
+              value: last
+
+  - it: omits the env key entirely when no env vars are set
+    template: templates/deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+
+  - it: hardens the pod and container security contexts
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - contains:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          content: ALL
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: stamps the pod template with a sha256 of the rendered ConfigMap
+    template: templates/deployment.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/config"]
+          pattern: ^[a-f0-9]{64}$
+
+  - it: keeps selector labels stable and minimal
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: hello-web
+            app.kubernetes.io/instance: demo

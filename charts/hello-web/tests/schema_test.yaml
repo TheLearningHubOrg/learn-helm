@@ -1,0 +1,31 @@
+suite: values.schema.json rejects bad input
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: rejects a replica count below one
+    set:
+      replicaCount: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: replicaCount
+
+  - it: rejects a numeric image tag (quote it, or use --set-string)
+    set:
+      image.tag: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: tag
+
+  - it: rejects a typo inside the image block
+    set:
+      image.tags: "1.29"
+    asserts:
+      - failedTemplate:
+          errorPattern: tags
+
+  - it: rejects an empty message
+    set:
+      message: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: message

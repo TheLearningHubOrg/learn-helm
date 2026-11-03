@@ -1,0 +1,10 @@
+.git
+.github
+**/node_modules
+**/.lycheecache
+**/*.tgz
+**/charts/*/charts/
+*.md
+!README.md
+Dockerfile
+.dockerignore

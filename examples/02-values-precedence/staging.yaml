@@ -1,0 +1,5 @@
+replicaCount: 3
+message: "Staging"
+resources:
+  requests:
+    cpu: 100m
