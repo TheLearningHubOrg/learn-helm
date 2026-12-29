@@ -54,6 +54,7 @@ jobs:
             --accept 200,206,429
             --exclude '^http://localhost'
             --exclude '^https://github\.com/TheLearningHubOrg/learn-helm/compare/'
+            --exclude '^https://www\.linkedin\.com/'
             './**/*.md'
           fail: true
 
