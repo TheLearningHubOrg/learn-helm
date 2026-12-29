@@ -53,6 +53,8 @@ jobs:
             --include-fragments
             --accept 200,206,429
             --exclude '^http://localhost'
+            --exclude '^https://github\.com/TheLearningHubOrg/learn-helm/compare/'
+            --exclude '^https://www\.linkedin\.com/'
             './**/*.md'
           fail: true
 
@@ -118,6 +120,7 @@ jobs:
           curl -fsS "http://localhost:8080${HEALTH_PATH}"
           helm repo add learn-helm http://localhost:8080
           helm search repo learn-helm/hello-web --output yaml
+          mkdir -p /tmp/pulled
           helm pull learn-helm/hello-web --version 0.1.0 -d /tmp/pulled
           test -f /tmp/pulled/hello-web-0.1.0.tgz
       - name: Container logs on failure
